@@ -517,81 +517,122 @@ namespace XIVAICompanion
 
                     ImGui.Spacing();
 
+                    ImGui.Separator();
                     ImGui.Text("Custom NPC Companion Settings:");
 
                     ImGui.SetNextItemWidth(350);
-                    ImGui.InputText("Minion to Replace", ref _minionToReplaceBuffer, 64);
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("The name of the minion you want to turn into your NPC companion.\nMust be spelled exactly right (e.g., 'The Lawnblazer').\nLeave empty to disable.");
-
-                    ImGui.SetNextItemWidth(350);
-
-                    if (_glamourerManager.IsApiAvailable)
+                    string companionModeLabel = _companionModeBuffer switch
                     {
-                        string currentDesignName = "";
-                        if (_selectedGlamourerDesignIndex >= 0 && _selectedGlamourerDesignIndex < _glamourerDesigns.Count)
-                        {
-                            currentDesignName = _glamourerDesigns[_selectedGlamourerDesignIndex];
-                        }
-
-                        ImGui.Text("Glamourer Design");
-                        ImGui.SetNextItemWidth(350);
-
-                        if (ImGui.BeginCombo("##GlamourerDesignCombo", string.IsNullOrEmpty(_glamourerDesignFilter) ? currentDesignName : _glamourerDesignFilter))
-                        {
-                            ImGui.SetNextItemWidth(-1);
-                            if (ImGui.InputTextWithHint("##GlamourerSearch", "Type to search...", ref _glamourerDesignFilter, 256))
-                            {
-                                // Filter updated, no need to do anything special here
-                            }
-
-                            var filteredDesigns = GetFilteredGlamourerDesigns();
-
-                            foreach (var design in filteredDesigns)
-                            {
-                                var isSelected = design == currentDesignName;
-                                if (ImGui.Selectable(design, isSelected))
-                                {
-                                    _selectedGlamourerDesignIndex = _glamourerDesigns.IndexOf(design);
-                                    _glamourerDesignFilter = "";
-
-                                    if (_selectedGlamourerDesignIndex > 0 && _selectedGlamourerDesignIndex < _glamourerDesigns.Count)
-                                    {
-                                        var designs = _glamourerManager.GetDesigns();
-                                        var selectedName = _glamourerDesigns[_selectedGlamourerDesignIndex];
-                                        var designEntry = designs.FirstOrDefault(kvp => kvp.Value == selectedName);
-                                        _npcGlamourerDesignGuidBuffer = designEntry.Key.ToString();
-                                    }
-                                    else
-                                    {
-                                        _npcGlamourerDesignGuidBuffer = Guid.Empty.ToString();
-                                    }
-                                }
-
-                                if (isSelected)
-                                {
-                                    ImGui.SetItemDefaultFocus();
-                                }
-                            }
-
-                            ImGui.EndCombo();
-                        }
-
-                        if (ImGui.IsItemClicked())
-                        {
-                            _glamourerManager.RecheckApiAvailability();
-                            UpdateGlamourerDesigns();
-                        }
-                    }
-                    else
+                        CompanionMode.Minion => "Minion",
+                        CompanionMode.Entwine => "Entwine",
+                        _ => "None"
+                    };
+                    if (ImGui.BeginCombo("Companion Type", companionModeLabel))
                     {
-                        ImGui.Text("Glamourer Design");
-                        ImGui.SetNextItemWidth(350);
-                        ImGui.BeginDisabled();
-                        ImGui.BeginCombo("##GlamourerDesignCombo", "Glamourer not available");
+                        if (ImGui.Selectable("None", _companionModeBuffer == CompanionMode.None)) _companionModeBuffer = CompanionMode.None;
+                        if (ImGui.Selectable("Minion", _companionModeBuffer == CompanionMode.Minion)) _companionModeBuffer = CompanionMode.Minion;
+                        if (ImGui.Selectable("Entwine", _companionModeBuffer == CompanionMode.Entwine)) _companionModeBuffer = CompanionMode.Entwine;
                         ImGui.EndCombo();
-                        ImGui.EndDisabled();
                     }
-                    if (ImGui.IsItemHovered()) ImGui.SetTooltip("The saved Glamourer design to apply to the minion.");
+
+                    if (_companionModeBuffer == CompanionMode.Minion)
+                    {
+                        ImGui.SetNextItemWidth(350);
+                        ImGui.InputText("Minion to Replace", ref _minionToReplaceBuffer, 64);
+                        if (ImGui.IsItemHovered()) ImGui.SetTooltip("The name of the minion you want to turn into your NPC companion.\nMust be spelled exactly right (e.g., 'The Lawnblazer').\nLeave empty to disable.");
+
+                        ImGui.SetNextItemWidth(350);
+
+                        if (_glamourerManager.IsApiAvailable)
+                        {
+                            string currentDesignName = "";
+                            if (_selectedGlamourerDesignIndex >= 0 && _selectedGlamourerDesignIndex < _glamourerDesigns.Count)
+                            {
+                                currentDesignName = _glamourerDesigns[_selectedGlamourerDesignIndex];
+                            }
+
+                            ImGui.Text("Glamourer Design");
+                            ImGui.SetNextItemWidth(350);
+
+                            if (ImGui.BeginCombo("##GlamourerDesignCombo", string.IsNullOrEmpty(_glamourerDesignFilter) ? currentDesignName : _glamourerDesignFilter))
+                            {
+                                ImGui.SetNextItemWidth(-1);
+                                if (ImGui.InputTextWithHint("##GlamourerSearch", "Type to search...", ref _glamourerDesignFilter, 256))
+                                {
+                                    // Filter updated, no need to do anything special here
+                                }
+
+                                var filteredDesigns = GetFilteredGlamourerDesigns();
+
+                                foreach (var design in filteredDesigns)
+                                {
+                                    var isSelected = design == currentDesignName;
+                                    if (ImGui.Selectable(design, isSelected))
+                                    {
+                                        _selectedGlamourerDesignIndex = _glamourerDesigns.IndexOf(design);
+                                        _glamourerDesignFilter = "";
+
+                                        if (_selectedGlamourerDesignIndex > 0 && _selectedGlamourerDesignIndex < _glamourerDesigns.Count)
+                                        {
+                                            var designs = _glamourerManager.GetDesigns();
+                                            var selectedName = _glamourerDesigns[_selectedGlamourerDesignIndex];
+                                            var designEntry = designs.FirstOrDefault(kvp => kvp.Value == selectedName);
+                                            _npcGlamourerDesignGuidBuffer = designEntry.Key.ToString();
+                                        }
+                                        else
+                                        {
+                                            _npcGlamourerDesignGuidBuffer = Guid.Empty.ToString();
+                                        }
+                                    }
+
+                                    if (isSelected)
+                                    {
+                                        ImGui.SetItemDefaultFocus();
+                                    }
+                                }
+
+                                ImGui.EndCombo();
+                            }
+
+                            if (ImGui.IsItemClicked())
+                            {
+                                _glamourerManager.RecheckApiAvailability();
+                                UpdateGlamourerDesigns();
+                            }
+                        }
+                        else
+                        {
+                            ImGui.Text("Glamourer Design");
+                            ImGui.SetNextItemWidth(350);
+                            ImGui.BeginDisabled();
+                            ImGui.BeginCombo("##GlamourerDesignCombo", "Glamourer not available");
+                            ImGui.EndCombo();
+                            ImGui.EndDisabled();
+                        }
+                        if (ImGui.IsItemHovered()) ImGui.SetTooltip("The saved Glamourer design to apply to the minion.");
+                    }
+                    else if (_companionModeBuffer == CompanionMode.Entwine)
+                    {
+                        var entwineState = GetEntwinePluginState();
+                        if (entwineState == EntwinePluginState.NotInstalled)
+                        {
+                            ImGui.TextWrapped("Entwine is not installed. Please install it first.");
+                            if (ImGui.Button("Get it here"))
+                            {
+                                Util.OpenLink(EntwineDownloadUrl);
+                            }
+                        }
+                        else if (entwineState == EntwinePluginState.Disabled)
+                        {
+                            ImGui.TextWrapped("Entwine is installed but not enabled. Please enable it first.");
+                        }
+                        else
+                        {
+                            ImGui.SetNextItemWidth(350);
+                            ImGui.InputText("Companion Name", ref _entwineCompanionNameBuffer, 64);
+                            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The name of the companion you created in Entwine.");
+                        }
+                    }
 
                     ImGui.Separator();
                     ImGui.Text("Persona Profiles:");
@@ -864,20 +905,30 @@ namespace XIVAICompanion
                     }
 
                     ImGui.Separator();
-                    ImGui.Text("Minion:");
+                    ImGui.Text("Companion:");
+                    bool entwineCompanionSelected = _companionModeBuffer == CompanionMode.Entwine;
+
+                    if (entwineCompanionSelected) ImGui.BeginDisabled();
                     ImGui.Checkbox("Enable Emote Mimicking", ref _enableMimickingBuffer);
-                    if (ImGui.IsItemHovered())
+                    if (ImGui.IsItemHovered(entwineCompanionSelected ? ImGuiHoveredFlags.AllowWhenDisabled : ImGuiHoveredFlags.None))
                     {
-                        ImGui.SetTooltip("If enabled, your minion will try to mimic your emotes.");
+                        ImGui.SetTooltip(entwineCompanionSelected
+                            ? "Please use 'Does what I do' option on Entwine to mimic."
+                            : "If enabled, your minion will try to mimic your emotes.");
                     }
+                    if (entwineCompanionSelected) ImGui.EndDisabled();
 
                     ImGui.SameLine();
                     ImGui.SetCursorPosX(380.0f);
+                    if (entwineCompanionSelected) ImGui.BeginDisabled();
                     ImGui.Checkbox("Use Pet Nicknames Plugin", ref _usePetNicknamesBuffer);
-                    if (ImGui.IsItemHovered())
+                    if (ImGui.IsItemHovered(entwineCompanionSelected ? ImGuiHoveredFlags.AllowWhenDisabled : ImGuiHoveredFlags.None))
                     {
-                        ImGui.SetTooltip("If enabled, your minion's nickname will also be changed using the Pet Nicknames plugin.\nRequires the Pet Nicknames plugin to be installed and enabled.");
+                        ImGui.SetTooltip(entwineCompanionSelected
+                            ? "Only for minion companion."
+                            : "If enabled, your minion's nickname will also be changed using the Pet Nicknames plugin.\nRequires the Pet Nicknames plugin to be installed and enabled.");
                     }
+                    if (entwineCompanionSelected) ImGui.EndDisabled();
 
                     ImGui.Separator();
                     ImGui.Text("UI:");
@@ -1000,6 +1051,8 @@ namespace XIVAICompanion
             configuration.CustomUserName = _customUserNameBuffer;
             configuration.SystemPrompt = _systemPromptBuffer;
             configuration.Temperature = _temperatureBuffer;
+            configuration.CompanionMode = _companionModeBuffer;
+            configuration.EntwineCompanionName = _entwineCompanionNameBuffer;
             configuration.MinionToReplace = _minionToReplaceBuffer;
             configuration.NpcGlamourerDesignGuid = _npcGlamourerDesignGuidBuffer;
             configuration.ShowPrompt = _showPromptBuffer;
@@ -1041,7 +1094,7 @@ namespace XIVAICompanion
                                    oldPersonaState.Prompt != configuration.SystemPrompt ||
                                    Math.Abs(oldPersonaState.Temperature - configuration.Temperature) > 0.001f;
 
-            if (!string.IsNullOrEmpty(configuration.MinionToReplace) && !string.IsNullOrEmpty(configuration.AIName))
+            if (configuration.CompanionMode == CompanionMode.Minion && !string.IsNullOrEmpty(configuration.MinionToReplace) && !string.IsNullOrEmpty(configuration.AIName))
             {
                 _minionNamingManager.UpdateNamingConfiguration(configuration.MinionToReplace, configuration.AIName, _glamouredMinionObjectId);
             }

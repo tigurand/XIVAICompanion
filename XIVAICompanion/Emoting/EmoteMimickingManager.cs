@@ -58,7 +58,7 @@ namespace XIVAICompanion.Emoting
 
         private async void OnPlayerEmote(IGameObject instigator, ushort emoteId)
         {
-            if (!_plugin._enableMimickingBuffer) return;
+            if (!_plugin._enableMimickingBuffer || !_plugin.IsMinionCompanionMode) return;
 
             try
             {

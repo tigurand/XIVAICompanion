@@ -1,6 +1,5 @@
 # XIV AI Companion
-At first, I just wanted to change 2 lines of code from Eisenhuth's [dalamud-chatgpt](https://github.com/Eisenhuth/dalamud-chatgpt) so I can use Gemini instead of ChatGPT, but I changed too much...<br />
-But then Google became stingy, so I implemented support for any OpenAI-compatible API.
+Chat with AI in-game using Google's Gemini or any OpenAI-compatible API.
 
 # Installation
 Add<br />
@@ -33,10 +32,13 @@ You can copy or forward your conversation to in-game chat by right-clicking the 
 **Warning:** Any kind of automation has high risk. Use at your own risk.
 
 **Adventuring with Companion**<br />
-Turn your minion into a companion using Glamourer design. Glamourer needs to be installed to use this feature.
+**Using minion:**<br />
+Turn your minion into a companion using Glamourer design. Glamourer needs to be installed to use this feature.<br />
+**Using Entwine:**<br />
+Use Choco's [Entwine](https://entwine.kyuwu.com/) plugin to summon your companion. Personally, I highly recommend this than minion method.
 
 ## Acknowledgements
-This project was originally forked from and inspired by Eisenhuth's [ChatGPT for FFXIV](https://github.com/Eisenhuth/dalamud-chatgpt). While the core has been significantly rewritten to use Google's Gemini API and a different feature set, this project would not have been possible without their foundational work.
+This project was originally forked from and inspired by Eisenhuth's [ChatGPT for FFXIV](https://github.com/Eisenhuth/dalamud-chatgpt). While the core has been significantly rewritten and added different feature set, this project would not have been possible without their foundational work.
 
 The advanced RGB color picker functionality was made possible by open-source code of the [Honorific](https://github.com/Caraxi/Honorific) plugin by Caraxi. Thank you for your foundational work.
 

@@ -135,9 +135,9 @@ namespace XIVAICompanion
                             try
                             {
                                 var json = File.ReadAllText(filePath);
-                                var persona = JsonConvert.DeserializeObject<PersonaConfiguration>(json);
+                                var persona = PersonaConfiguration.FromJson(json);
 
-                                if (persona != null && !string.IsNullOrWhiteSpace(persona.MinionToReplace))
+                                if (persona != null && HasSummonableCompanion(persona))
                                 {
                                     summonableProfiles.Add(profileName);
                                 }
@@ -513,7 +513,7 @@ namespace XIVAICompanion
             try
             {
                 var json = File.ReadAllText(filePath);
-                var persona = JsonConvert.DeserializeObject<PersonaConfiguration>(json);
+                var persona = PersonaConfiguration.FromJson(json);
 
                 if (persona != null)
                 {
@@ -523,6 +523,8 @@ namespace XIVAICompanion
                     _customUserNameBuffer = persona.CustomUserName;
                     _systemPromptBuffer = persona.SystemPrompt;
                     _temperatureBuffer = persona.Temperature;
+                    _companionModeBuffer = persona.CompanionMode;
+                    _entwineCompanionNameBuffer = persona.EntwineCompanionName;
                     _minionToReplaceBuffer = persona.MinionToReplace;
                     _npcGlamourerDesignGuidBuffer = persona.NpcGlamourerDesignGuid;
 
@@ -559,6 +561,16 @@ namespace XIVAICompanion
             }
         }
 
+        private static bool HasSummonableCompanion(PersonaConfiguration persona)
+        {
+            return persona.CompanionMode switch
+            {
+                CompanionMode.Minion => !string.IsNullOrWhiteSpace(persona.MinionToReplace),
+                CompanionMode.Entwine => !string.IsNullOrWhiteSpace(persona.EntwineCompanionName),
+                _ => false
+            };
+        }
+
         private async Task SummonMinionFromProfile(string profileName)
         {
             LoadAvailablePersonas();
@@ -571,9 +583,29 @@ namespace XIVAICompanion
                 return;
             }
 
+            PersonaConfiguration? targetPersona = null;
+            try
+            {
+                var targetPath = Path.Combine(_personaFolder.FullName, foundProfile + ".json");
+                if (File.Exists(targetPath))
+                {
+                    targetPersona = PersonaConfiguration.FromJson(File.ReadAllText(targetPath));
+                }
+            }
+            catch (Exception ex)
+            {
+                Service.Log.Error(ex, $"Failed to read persona file: {foundProfile}");
+            }
+
+            if (targetPersona != null && targetPersona.CompanionMode == CompanionMode.Entwine)
+            {
+                await SummonEntwineFromProfile(profileName);
+                return;
+            }
+
             if (profileName.Equals(configuration.AIName, StringComparison.OrdinalIgnoreCase))
             {
-                var configuredMinion = configuration.MinionToReplace;
+                var configuredMinion = configuration.CompanionMode == CompanionMode.Minion ? configuration.MinionToReplace : string.Empty;
 
                 if (!string.IsNullOrEmpty(configuredMinion))
                 {
@@ -634,14 +666,27 @@ namespace XIVAICompanion
                 Service.Log.Info($"[Summon Command] Step 1/4: Active minion not found. Skipping dismissal.");
             }
 
+            bool activeEntwineCompanion = false;
+            await Service.Framework.RunOnFrameworkThread(() => activeEntwineCompanion = GetMyEntwineCompanion() != null);
+            if (activeEntwineCompanion)
+            {
+                string currentEntwineName = configuration.EntwineCompanionName;
+                Service.Log.Info($"[Summon Command] Active Entwine companion '{currentEntwineName}' found. Dismissing it.");
+                await Service.Framework.RunOnFrameworkThread(() => Chat.SendMessage($"/entwine dismiss {currentEntwineName}"));
+                await Task.Delay(500);
+            }
+
             Service.Log.Info($"[Summon Command] Step 2/4: Applying profile '{profileName}'.");
             await Service.Framework.RunOnFrameworkThread(() => SetProfile(profileName));
             await Task.Delay(500);
                      
-            var minionToSummon = configuration.MinionToReplace;
+            var minionToSummon = configuration.CompanionMode == CompanionMode.Minion ? configuration.MinionToReplace : string.Empty;
             if (string.IsNullOrWhiteSpace(minionToSummon))
             {
-                await Service.Framework.RunOnFrameworkThread(() => PrintSystemMessage($"{_aiNameBuffer}>> Profile '{profileName}' does not have a minion configured."));
+                string missingCompanionMessage = configuration.CompanionMode == CompanionMode.Minion
+                    ? $"Profile '{profileName}' does not have a minion configured."
+                    : $"Profile '{profileName}' does not have a companion configured.";
+                await Service.Framework.RunOnFrameworkThread(() => PrintSystemMessage($"{_aiNameBuffer}>> {missingCompanionMessage}"));
                 return;
             }
 
@@ -712,6 +757,123 @@ namespace XIVAICompanion
                 {
                     Service.Log.Error($"[Summon Command] Failed to find summoned minion '{minionToSummon}' after {maxAttempts * 500}ms.");
                     PrintSystemMessage($"{_aiNameBuffer}>> Error: Failed to find summoned minion in time. The glamour may not have applied correctly.");
+                });
+            }
+        }
+
+        private async Task DismissActiveCompanionBeforeSwitchAsync()
+        {
+            bool minionActive = false;
+            await Service.Framework.RunOnFrameworkThread(() => minionActive = GetMyMinion() != null);
+            if (minionActive)
+            {
+                Service.Log.Info("[Summon Command] Active minion found. Dismissing it.");
+                if (IsPetRenamerEnabled())
+                {
+                    IGameObject? currentMinion = null;
+                    await Service.Framework.RunOnFrameworkThread(() => currentMinion = GetMyMinion());
+                    if (currentMinion != null)
+                    {
+                        string currentMinionName = currentMinion.Name.TextValue;
+                        await Service.Framework.RunOnFrameworkThread(() => Chat.SendMessage($"/petname clear \"{currentMinionName}\""));
+                    }
+                }
+                await Task.Delay(500);
+                await Service.Framework.RunOnFrameworkThread(() => Chat.SendMessage("/minion"));
+                await Task.Delay(1000);
+            }
+
+            bool entwineActive = false;
+            await Service.Framework.RunOnFrameworkThread(() => entwineActive = GetMyEntwineCompanion() != null);
+            if (entwineActive)
+            {
+                string currentEntwineName = configuration.EntwineCompanionName;
+                Service.Log.Info($"[Summon Command] Active Entwine companion '{currentEntwineName}' found. Dismissing it.");
+                await Service.Framework.RunOnFrameworkThread(() => Chat.SendMessage($"/entwine dismiss {currentEntwineName}"));
+                await Task.Delay(500);
+            }
+        }
+
+        private async Task SummonEntwineFromProfile(string profileName)
+        {
+            EntwinePluginState entwineState = EntwinePluginState.NotInstalled;
+            await Service.Framework.RunOnFrameworkThread(() => entwineState = GetEntwinePluginState());
+
+            if (profileName.Equals(configuration.AIName, StringComparison.OrdinalIgnoreCase)
+                && configuration.CompanionMode == CompanionMode.Entwine
+                && !string.IsNullOrWhiteSpace(configuration.EntwineCompanionName))
+            {
+                bool entwineIsActive = false;
+                await Service.Framework.RunOnFrameworkThread(() => entwineIsActive = GetMyEntwineCompanion() != null);
+                if (entwineIsActive)
+                {
+                    string configuredCompanion = configuration.EntwineCompanionName;
+                    await Service.Framework.RunOnFrameworkThread(() =>
+                    {
+                        Service.Log.Info($"[Summon Command] Profile '{profileName}' and its Entwine companion '{configuredCompanion}' are already active. Dismissing companion only.");
+                        Chat.SendMessage($"/entwine dismiss {configuredCompanion}");
+                        MarkEntwineCompanionManuallyDismissed();
+                    });
+                    return;
+                }
+            }
+
+            if (entwineState != EntwinePluginState.Enabled)
+            {
+                await Service.Framework.RunOnFrameworkThread(() => PrintEntwineUnavailableMessage(entwineState));
+                return;
+            }
+
+            await Service.Framework.RunOnFrameworkThread(() => Service.Log.Info($"Summoning Entwine companion from profile '{profileName}'..."));
+
+            await DismissActiveCompanionBeforeSwitchAsync();
+
+            await Service.Framework.RunOnFrameworkThread(() => SetProfile(profileName));
+            await Task.Delay(500);
+
+            var companionName = configuration.EntwineCompanionName;
+            if (string.IsNullOrWhiteSpace(companionName))
+            {
+                await Service.Framework.RunOnFrameworkThread(() => PrintSystemMessage($"{_aiNameBuffer}>> Profile '{profileName}' does not have a companion configured."));
+                return;
+            }
+
+            await Service.Framework.RunOnFrameworkThread(() => ClearEntwineCompanionManuallyDismissed());
+
+            bool companionIsActive = false;
+            await Service.Framework.RunOnFrameworkThread(() => companionIsActive = GetMyEntwineCompanion() != null);
+            if (companionIsActive)
+            {
+                Service.Log.Info($"[Summon Command] Entwine companion '{companionName}' is active, skip summoning.");
+            }
+            else
+            {
+                Service.Log.Info($"[Summon Command] Summoning Entwine companion '{companionName}'.");
+                await Service.Framework.RunOnFrameworkThread(() => Chat.SendMessage($"/entwine summon {companionName}"));
+            }
+
+            IGameObject? foundCompanion = null;
+            var attempts = 0;
+            const int maxAttempts = 20;
+
+            while (attempts < maxAttempts)
+            {
+                await Service.Framework.RunOnFrameworkThread(() => foundCompanion = GetMyEntwineCompanion());
+                if (foundCompanion != null)
+                {
+                    Service.Log.Info($"[Summon Command] Entwine companion found after {attempts * 250}ms.");
+                    break;
+                }
+                attempts++;
+                await Task.Delay(250);
+            }
+
+            if (foundCompanion == null)
+            {
+                await Service.Framework.RunOnFrameworkThread(() =>
+                {
+                    Service.Log.Error($"[Summon Command] Failed to find summoned Entwine companion '{companionName}' after {maxAttempts * 250}ms.");
+                    PrintSystemMessage($"{_aiNameBuffer}>> Error: Failed to find summoned Entwine companion in time.");
                 });
             }
         }

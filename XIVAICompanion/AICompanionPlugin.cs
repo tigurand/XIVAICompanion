@@ -1,5 +1,7 @@
 ﻿using Dalamud.Game;
+using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Game.Command;
 using Dalamud.Game.Text.SeStringHandling;
@@ -114,6 +116,8 @@ namespace XIVAICompanion
         private string _customUserNameBuffer = string.Empty;
         private string _systemPromptBuffer = string.Empty;
         private float _temperatureBuffer = 1.0f;
+        private CompanionMode _companionModeBuffer = CompanionMode.None;
+        private string _entwineCompanionNameBuffer = string.Empty;
         private string _minionToReplaceBuffer = string.Empty;
         private string _npcGlamourerDesignGuidBuffer = string.Empty;
         private List<string> _glamourerDesigns = new();
@@ -246,6 +250,20 @@ namespace XIVAICompanion
         private readonly MinionNamingManager _minionNamingManager;
         private readonly EmoteMimickingManager _emoteMimickingManager;
 
+        private enum EntwinePluginState
+        {
+            NotInstalled,
+            Disabled,
+            Enabled
+        }
+
+        private const uint EntwineCompanionEntityId = 0xE0000000;
+        private const uint FakePlayerHomeWorldRowId = ushort.MaxValue;
+        private const string EntwineDownloadUrl = "https://entwine.kyuwu.com/";
+        private CancellationTokenSource? _entwineAutoSummonCts;
+
+        public bool IsMinionCompanionMode => configuration?.CompanionMode == CompanionMode.Minion;
+
         public AICompanionPlugin(IDalamudPluginInterface dalamudPluginInterface)
         {
             Service.Initialize(dalamudPluginInterface);
@@ -267,7 +285,7 @@ namespace XIVAICompanion
             LoadAutoRpConfigIntoBuffers();
             LoadConfigIntoBuffers();
 
-            if (!string.IsNullOrEmpty(configuration.MinionToReplace) && !string.IsNullOrEmpty(configuration.AIName))
+            if (configuration.CompanionMode == CompanionMode.Minion && !string.IsNullOrEmpty(configuration.MinionToReplace) && !string.IsNullOrEmpty(configuration.AIName))
             {
                 _minionNamingManager.UpdateNamingConfiguration(configuration.MinionToReplace, configuration.AIName, _glamouredMinionObjectId);
             }
@@ -429,7 +447,8 @@ namespace XIVAICompanion
                 RevertTrackedMinion();
                 _isWaitingForGlamourer = false;
             }
-            else if (!string.IsNullOrEmpty(configuration.MinionToReplace)
+            else if (configuration.CompanionMode == CompanionMode.Minion
+                && !string.IsNullOrEmpty(configuration.MinionToReplace)
                 && !string.IsNullOrEmpty(configuration.NpcGlamourerDesignGuid)
                 && Guid.TryParse(configuration.NpcGlamourerDesignGuid, out var desiredDesignGuid)
                 && desiredDesignGuid != Guid.Empty)
@@ -560,6 +579,18 @@ namespace XIVAICompanion
                 _localPlayerName = Service.ObjectTable.LocalPlayer.Name.ToString();
             }
 
+            _entwineAutoSummonCts?.Cancel();
+            _entwineAutoSummonCts = null;
+
+            if (configuration.CompanionMode == CompanionMode.Entwine &&
+                !string.IsNullOrWhiteSpace(configuration.EntwineCompanionName) &&
+                !configuration.EntwineCompanionManuallyDismissed)
+            {
+                var cts = new CancellationTokenSource();
+                _entwineAutoSummonCts = cts;
+                Task.Run(() => AutoSummonEntwineOnLoginAsync(cts.Token));
+            }
+
             LoadHistoricalLogs(configuration.AIName);
 
             if (configuration.GreetOnLogin && !_hasGreetedThisSession)
@@ -573,6 +604,8 @@ namespace XIVAICompanion
 
         private void OnLogout(int type, int code)
         {
+            _entwineAutoSummonCts?.Cancel();
+            _entwineAutoSummonCts = null;
             EndSession();
         }
 
@@ -674,6 +707,8 @@ namespace XIVAICompanion
             _customUserNameBuffer = configuration.CustomUserName;
             _systemPromptBuffer = configuration.SystemPrompt;
             _temperatureBuffer = configuration.Temperature;
+            _companionModeBuffer = configuration.CompanionMode;
+            _entwineCompanionNameBuffer = configuration.EntwineCompanionName;
             _minionToReplaceBuffer = configuration.MinionToReplace;
             _npcGlamourerDesignGuidBuffer = configuration.NpcGlamourerDesignGuid;
             _showPromptBuffer = configuration.ShowPrompt;
@@ -774,6 +809,8 @@ namespace XIVAICompanion
                 _customUserNameBuffer = defaultPersona.CustomUserName;
                 _systemPromptBuffer = defaultPersona.SystemPrompt;
                 _temperatureBuffer = defaultPersona.Temperature;
+                _companionModeBuffer = defaultPersona.CompanionMode;
+                _entwineCompanionNameBuffer = defaultPersona.EntwineCompanionName;
                 _minionToReplaceBuffer = defaultPersona.MinionToReplace;
                 _npcGlamourerDesignGuidBuffer = defaultPersona.NpcGlamourerDesignGuid;
 
@@ -791,7 +828,7 @@ namespace XIVAICompanion
             try
             {
                 var json = File.ReadAllText(filePath);
-                var persona = JsonConvert.DeserializeObject<PersonaConfiguration>(json);
+                var persona = PersonaConfiguration.FromJson(json);
 
                 if (persona != null)
                 {
@@ -801,6 +838,8 @@ namespace XIVAICompanion
                     _customUserNameBuffer = persona.CustomUserName;
                     _systemPromptBuffer = persona.SystemPrompt;
                     _temperatureBuffer = persona.Temperature;
+                    _companionModeBuffer = persona.CompanionMode;
+                    _entwineCompanionNameBuffer = persona.EntwineCompanionName;
                     _minionToReplaceBuffer = persona.MinionToReplace;
                     _npcGlamourerDesignGuidBuffer = persona.NpcGlamourerDesignGuid;
 
@@ -825,6 +864,8 @@ namespace XIVAICompanion
                 CustomUserName = string.IsNullOrWhiteSpace(_customUserNameBuffer) ? "Adventurer" : _customUserNameBuffer,
                 SystemPrompt = _systemPromptBuffer,
                 Temperature = _temperatureBuffer,
+                CompanionMode = _companionModeBuffer,
+                EntwineCompanionName = _entwineCompanionNameBuffer,
                 MinionToReplace = _minionToReplaceBuffer,
                 NpcGlamourerDesignGuid = _npcGlamourerDesignGuidBuffer
             };
@@ -1115,13 +1156,145 @@ namespace XIVAICompanion
 
         private IGameObject? GetMyMinion()
         {
-            if (string.IsNullOrEmpty(configuration.MinionToReplace) || Service.ObjectTable.LocalPlayer == null)
+            if (configuration.CompanionMode != CompanionMode.Minion || string.IsNullOrEmpty(configuration.MinionToReplace) || Service.ObjectTable.LocalPlayer == null)
                 return null;
 
             return Service.ObjectTable.FirstOrDefault(o =>
                 o.ObjectKind == ObjectKind.Companion &&
                 o.Name.TextValue.Contains(configuration.MinionToReplace) &&
                 GetCompanionOwnerId(o) == Service.ObjectTable.LocalPlayer.EntityId);
+        }
+
+        private static EntwinePluginState GetEntwinePluginState()
+        {
+            try
+            {
+                var plugin = Service.PluginInterface.InstalledPlugins
+                    .FirstOrDefault(p => string.Equals(p.InternalName, "Entwine", StringComparison.OrdinalIgnoreCase));
+
+                if (plugin == null)
+                    return EntwinePluginState.NotInstalled;
+
+                return plugin.IsLoaded ? EntwinePluginState.Enabled : EntwinePluginState.Disabled;
+            }
+            catch (Exception ex)
+            {
+                Service.Log.Error(ex, "Failed to check Entwine plugin state");
+                return EntwinePluginState.NotInstalled;
+            }
+        }
+
+        private IGameObject? GetMyEntwineCompanion()
+        {
+            if (configuration.CompanionMode != CompanionMode.Entwine || string.IsNullOrWhiteSpace(configuration.EntwineCompanionName) || Service.ObjectTable.LocalPlayer == null)
+                return null;
+
+            var companionName = configuration.EntwineCompanionName;
+            var localPlayer = Service.ObjectTable.LocalPlayer;
+
+            // Entwine companion detection use companion name plus the fake Pc identity (entity id E0000000, level 0, home world 65535).
+            return Service.ObjectTable.FirstOrDefault(o =>
+                o.ObjectKind == ObjectKind.Pc &&
+                o.EntityId == EntwineCompanionEntityId &&
+                o.GameObjectId != localPlayer.GameObjectId &&
+                string.Equals(o.Name.TextValue, companionName, StringComparison.OrdinalIgnoreCase) &&
+                o is IPlayerCharacter player &&
+                player.Level == 0 &&
+                player.HomeWorld.RowId == FakePlayerHomeWorldRowId);
+        }
+
+        private bool IsEntwineWorldSettled()
+        {
+            if (!Service.ClientState.IsLoggedIn || Service.ObjectTable.LocalPlayer == null || Service.ClientState.IsGPosing)
+                return false;
+
+            return !Service.Condition[ConditionFlag.OccupiedInCutSceneEvent]
+                && !Service.Condition[ConditionFlag.WatchingCutscene]
+                && !Service.Condition[ConditionFlag.WatchingCutscene78]
+                && !Service.Condition[ConditionFlag.BetweenAreas]
+                && !Service.Condition[ConditionFlag.BetweenAreas51];
+        }
+
+        private void MarkEntwineCompanionManuallyDismissed()
+        {
+            if (configuration.EntwineCompanionManuallyDismissed)
+                return;
+
+            configuration.EntwineCompanionManuallyDismissed = true;
+            configuration.Save();
+        }
+
+        private void ClearEntwineCompanionManuallyDismissed()
+        {
+            if (!configuration.EntwineCompanionManuallyDismissed)
+                return;
+
+            configuration.EntwineCompanionManuallyDismissed = false;
+            configuration.Save();
+            Service.Log.Info("[Companion] Entwine companion is summoned again; auto summon re-enabled.");
+        }
+
+        private async Task AutoSummonEntwineOnLoginAsync(CancellationToken token)
+        {
+            try
+            {
+                long deadline = Environment.TickCount64 + 45000;
+                while (!token.IsCancellationRequested && Environment.TickCount64 < deadline)
+                {
+                    if (configuration.CompanionMode != CompanionMode.Entwine
+                        || string.IsNullOrWhiteSpace(configuration.EntwineCompanionName)
+                        || configuration.EntwineCompanionManuallyDismissed)
+                        return;
+
+                    bool ready = false;
+                    await Service.Framework.RunOnFrameworkThread(() =>
+                    {
+                        ready = IsEntwineWorldSettled() && GetEntwinePluginState() == EntwinePluginState.Enabled;
+                    });
+
+                    if (!ready)
+                    {
+                        await Task.Delay(500, token);
+                        continue;
+                    }
+
+                    bool companionIsActive = false;
+                    await Service.Framework.RunOnFrameworkThread(() => companionIsActive = GetMyEntwineCompanion() != null);
+                    if (companionIsActive)
+                        return;
+
+                    if (configuration.CompanionMode != CompanionMode.Entwine
+                        || string.IsNullOrWhiteSpace(configuration.EntwineCompanionName)
+                        || configuration.EntwineCompanionManuallyDismissed)
+                        return;
+
+                    string companionName = configuration.EntwineCompanionName;
+                    Service.Log.Info($"[Auto Summon] Summoning Entwine companion '{companionName}' on login.");
+                    await Service.Framework.RunOnFrameworkThread(() => Chat.SendMessage($"/entwine summon {companionName}"));
+                    return;
+                }
+
+                Service.Log.Warning("[Auto Summon] Entwine was not ready in time; login auto summon skipped.");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Service.Log.Error(ex, "Failed to auto summon Entwine companion on login.");
+            }
+        }
+
+        private void PrintEntwineUnavailableMessage(EntwinePluginState state)
+        {
+            if (state == EntwinePluginState.NotInstalled)
+            {
+                PrintSystemMessage($"{_aiNameBuffer}>> Entwine is not installed. Please install it first: {EntwineDownloadUrl}");
+            }
+            else if (state == EntwinePluginState.Disabled)
+            {
+                PrintSystemMessage($"{_aiNameBuffer}>> Entwine is installed but not enabled. Please enable it first.");
+            }
         }
 
         private void RevertTrackedMinion()
@@ -1150,6 +1323,8 @@ namespace XIVAICompanion
 
         public void Dispose()
         {
+            _entwineAutoSummonCts?.Cancel();
+            _entwineAutoSummonCts = null;
             _glamouredMinionObjectId = 0;
             _lastAppliedDesignGuid = Guid.Empty;
             _minionNamingManager.ClearNaming();

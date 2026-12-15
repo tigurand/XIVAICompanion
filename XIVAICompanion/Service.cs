@@ -18,6 +18,7 @@ namespace XIVAICompanion
         [PluginService] public static IDataManager DataManager { get; private set; } = null!;
         [PluginService] public static IGameInteropProvider InteropProvider { get; private set; } = null!;
         [PluginService] public static INamePlateGui NamePlateGui { get; private set; } = null!;
+        [PluginService] public static ICondition Condition { get; private set; } = null!;
 
         public static void Initialize(IDalamudPluginInterface pluginInterface)
         {

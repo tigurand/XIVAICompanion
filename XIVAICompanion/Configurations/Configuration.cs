@@ -38,6 +38,9 @@ namespace XIVAICompanion.Configurations
         public string CustomUserName { get; set; } = "Adventurer";
         public string SystemPrompt { get; set; } = "";
         public float Temperature { get; set; } = 1.0f;
+        public CompanionMode CompanionMode { get; set; } = CompanionMode.None;
+        public string EntwineCompanionName { get; set; } = string.Empty;
+        public bool EntwineCompanionManuallyDismissed { get; set; } = false;
         public string MinionToReplace { get; set; } = string.Empty;
         public string NpcGlamourerDesignGuid { get; set; } = string.Empty;
 
@@ -84,6 +87,19 @@ namespace XIVAICompanion.Configurations
         public void Initialize(IDalamudPluginInterface pInterface)
         {
             pluginInterface = pInterface;
+
+            if (Version < 1)
+            {
+                if (string.IsNullOrWhiteSpace(MinionToReplace))
+                    CompanionMode = CompanionMode.None;
+                else
+                    CompanionMode = CompanionMode.Minion;
+
+                Version = 1;
+            }
+
+            if (MinionToReplace == null) MinionToReplace = string.Empty;
+            if (EntwineCompanionName == null) EntwineCompanionName = string.Empty;
 
             if (ModelProfiles != null)
             {
